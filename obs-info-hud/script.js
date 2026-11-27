@@ -19,86 +19,101 @@ if (background != "")
 	document.body.style.backgroundImage = `url("frames/${background}.png")`
 }
 
-let ws = new WebSocket("ws://" + obsServerAddress + ":" + obsServerPort + "/");
+let ws;
+let isIdentified = false;
 
 let previousOutputTimecode = 0;
 let previousOutputBytes = 0;
 let activeFps;
 
 function connectws() {
-	if ("WebSocket" in window) {
+if ("WebSocket" in window) {
+isIdentified = false;
+ws = new WebSocket("ws://" + obsServerAddress + ":" + obsServerPort + "/");
 
-		ws = new WebSocket("ws://" + obsServerAddress + ":" + obsServerPort + "/");
+// Reconnect
+ws.onclose = function () {
+isIdentified = false;
+SetConnectionStatus(false);
+setTimeout(connectws, 5000);
+};
 
-		// Reconnect
-		ws.onclose = function () {
-			SetConnectionStatus(false);
-			setTimeout(connectws, 5000);
-		};
+ws.onerror = function () {
+isIdentified = false;
+};
 
-		ws.onopen = async function () {
-		}
+ws.onopen = async function () {
+}
 
-		ws.onmessage = async function (event) {
-			let data = JSON.parse(event.data);
+ws.onmessage = async function (event) {
+let data = JSON.parse(event.data);
 
-			switch (data.op) {
-				case 0:		// Hello OpCode
-				case 3:		// Reidentify OpCode
-					let salt = data.d.authentication != null ? data.d.authentication.salt : "";
-					let challenge = data.d.authentication != null ? data.d.authentication.challenge : "";
+switch (data.op) {
+case 0:// Hello OpCode
+case 3:// Reidentify OpCode
+let salt = data.d.authentication != null ? data.d.authentication.salt : "";
+let challenge = data.d.authentication != null ? data.d.authentication.challenge : "";
 
-					let secret = await sha256(obsServerPassword + salt);
-					let base64_secret = hexToBase64(secret);
+let secret = await sha256(obsServerPassword + salt);
+let base64_secret = hexToBase64(secret);
 
-					let auth_string = await sha256(base64_secret + challenge);
-					let base64_auth_string = hexToBase64(auth_string);
+let auth_string = await sha256(base64_secret + challenge);
+let base64_auth_string = hexToBase64(auth_string);
 
-					ws.send(
-						JSON.stringify({
-							op: 1,
-							d: {
-								rpcVersion: 1,
-								authentication: base64_auth_string,
-								eventSubscriptions: 1 << 16
-							}
-						}
-						));
-					break;
-				case 2:		// Identify OpCode
-					console.log("Connected to OBS!");
-					SetConnectionStatus(true);
-					break;
-				case 5:		// Event OpCode
-					switch (data.d.eventType) {
-						case ("InputVolumeMeters"):
-							let eventData = data.d.eventData;
-							eventData.inputs.forEach((input) => {
-								if (input.inputName == obsMicInput) {
-									if (input.inputLevelsMul.length == 0) {
-										document.getElementById("theMotherOfAllVolumeContainers").style.visibility = `hidden`;
-									}
-									else {
-										let leftMeter = document.getElementById("theGreenShitThatsInsideTheOtherContainerLeft");
-										let rightMeter = document.getElementById("theGreenShitThatsInsideTheOtherContainerRight");
+ws.send(
+JSON.stringify({
+op: 1,
+d: {
+rpcVersion: 1,
+authentication: base64_auth_string,
+eventSubscriptions: 1 << 16
+}
+})
+);
+break;
+case 2:// Identify OpCode
+console.log("Connected to OBS!");
+isIdentified = true;
+SetConnectionStatus(true);
+GetProfileList();
+GetStats();
+GetStreamStatus();
+GetRecordStatus();
+if (obsMicInput != "") GetInputMute();
+break;
+case 5:// Event OpCode
+switch (data.d.eventType) {
+case ("InputVolumeMeters"):
+let eventData = data.d.eventData;
+eventData.inputs.forEach((input) => {
+if (input.inputName == obsMicInput) {
+if (input.inputLevelsMul.length == 0) {
+document.getElementById("theMotherOfAllVolumeContainers").style.visibility = `hidden`;
+}
+else {
+let leftMeter = document.getElementById("theGreenShitThatsInsideTheOtherContainerLeft");
+let rightMeter = document.getElementById("theGreenShitThatsInsideTheOtherContainerRight");
 
-										var tl = new TimelineMax();
-										tl
-											.to(leftMeter, 0.1, { height: + 100 * input.inputLevelsMul[0][1] + "%", ease: Linear.easeNone });
+var tl = new TimelineMax();
+tl
+.to(leftMeter, 0.1, { height: + 100 * input.inputLevelsMul[0][1] + "%", ease: Linear.easeNone });
 
-										tl = new TimelineMax();
-										tl
-											.to(rightMeter, 0.1, { height: + 100 * input.inputLevelsMul[1][1] + "%", ease: Linear.easeNone });
+tl = new TimelineMax();
+tl
+.to(rightMeter, 0.1, { height: + 100 * input.inputLevelsMul[1][1] + "%", ease: Linear.easeNone });
 
-										document.getElementById("theMotherOfAllVolumeContainers").style.visibility = `visible`;
-									}
-								}
-							});
-							break;
-					}
-					break;
-				case 7:		// RequestResponse OpCode
-					switch (data.d.requestType) {
+document.getElementById("theMotherOfAllVolumeContainers").style.visibility = `visible`;
+}
+}
+});
+break;
+}
+break;
+case 7:// RequestResponse OpCode
+if (!data.d.requestStatus?.result || !data.d.responseData) {
+break;
+}
+switch (data.d.requestType) {
 						case "GetStats":
 							{
 								let responseData = data.d.responseData;
@@ -239,12 +254,19 @@ function connectws() {
 //////////////////////
 
 function obswsSendRequest(ws, data) {
-	ws.send(
-		JSON.stringify({
-			"op": 6,
-			"d": data
-		}
-		));
+if (!ws || ws.readyState !== WebSocket.OPEN || !isIdentified) {
+return;
+}
+try {
+ws.send(
+JSON.stringify({
+"op": 6,
+"d": data
+})
+);
+} catch (err) {
+console.warn("Failed to send OBS WebSocket request:", err);
+}
 }
 
 function TimeToMilliseconds(hms) {
