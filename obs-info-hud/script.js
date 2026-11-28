@@ -11,6 +11,46 @@ const obsServerPassword = urlParams.get("password") || "";
 const obsMicInput = urlParams.get("audio") || "";
 const background = urlParams.get("background") || "";
 
+// Setup Peak Hold elements and dB Scale automatically
+const volumeMother = document.getElementById("theMotherOfAllVolumeContainers");
+const leftContainer = document.getElementById("volumeMeterContainerLeft");
+const rightContainer = document.getElementById("volumeMeterContainerRight");
+
+if (volumeMother && leftContainer && rightContainer) {
+	// 1. Create Peak Hold lines
+	const leftPeakLine = document.createElement("div");
+	leftPeakLine.id = "peakHoldLeft";
+	leftPeakLine.className = "peak-hold-line";
+	leftContainer.appendChild(leftPeakLine);
+
+	const rightPeakLine = document.createElement("div");
+	rightPeakLine.id = "peakHoldRight";
+	rightPeakLine.className = "peak-hold-line";
+	rightContainer.appendChild(rightPeakLine);
+
+	// 2. Create Left-Side dB Scale (-60 to 0 dB)
+	const dbScale = document.createElement("div");
+	dbScale.id = "dbScaleContainer";
+	const dbMarks = [0, -5, -10, -15, -20, -25, -30, -35, -40, -45, -50, -55, -60];
+	dbMarks.forEach(db => {
+		const mark = document.createElement("div");
+		mark.className = "db-mark";
+		// Map dB (-60 to 0) to bottom percentage (0% to 100%)
+		const bottomPercent = ((db + 60) / 60) * 100;
+		mark.style.bottom = `${bottomPercent}%`;
+		mark.innerHTML = `<span>${db}</span>`;
+		dbScale.appendChild(mark);
+	});
+	volumeMother.appendChild(dbScale);
+}
+
+// Peak Hold state tracking
+let peakHoldState = {
+	left: { percent: 0, holdUntil: 0 },
+	right: { percent: 0, holdUntil: 0 }
+};
+
+
 if (obsMicInput != "")
 	document.getElementById("theMotherOfAllVolumeContainers").style.visibility = "visible";
 
@@ -24,10 +64,9 @@ let ws = new WebSocket("ws://" + obsServerAddress + ":" + obsServerPort + "/");
 let previousOutputTimecode = 0;
 let previousOutputBytes = 0;
 let activeFps;
-
-const connectionStatus = new ConnectionStatus({
+								const connectionStatus = new ConnectionStatus({
 	showDelay: 1000,
-    disconnectedMessage: "Connecting to Streamer.bot..."
+	disconnectedMessage: "Connecting to OBS..."
 });
 
 connectionStatus.setConnected(false);
@@ -69,8 +108,8 @@ function connectws() {
 								authentication: base64_auth_string,
 								eventSubscriptions: 1 << 16
 							}
-						}
-						));
+						})
+					);
 					break;
 				case 2:		// Identify OpCode
 					console.log("Connected to OBS!");
@@ -89,13 +128,20 @@ function connectws() {
 										let leftMeter = document.getElementById("theGreenShitThatsInsideTheOtherContainerLeft");
 										let rightMeter = document.getElementById("theGreenShitThatsInsideTheOtherContainerRight");
 
-										var tl = new TimelineMax();
-										tl
-											.to(leftMeter, 0.1, { height: + 100 * input.inputLevelsMul[0][1] + "%", ease: Linear.easeNone });
+										// inputLevelsMul[channel][1] is post-fader peak (matches OBS mixer bars)
+										let leftMul = input.inputLevelsMul[0][1];
+										let rightMul = input.inputLevelsMul.length > 1 ? input.inputLevelsMul[1][1] : leftMul;
 
-										tl = new TimelineMax();
-										tl
-											.to(rightMeter, 0.1, { height: + 100 * input.inputLevelsMul[1][1] + "%", ease: Linear.easeNone });
+										let leftData = GetObsMeterData(leftMul);
+										let rightData = GetObsMeterData(rightMul);
+
+										// Animate top-down dark masks
+										TweenMax.to(leftMeter, 0.08, { height: leftData.mask + "%", ease: Linear.easeNone, overwrite: "auto" });
+										TweenMax.to(rightMeter, 0.08, { height: rightData.mask + "%", ease: Linear.easeNone, overwrite: "auto" });
+
+										// Update Peak Hold Indicators
+										UpdatePeakHold("left", leftData.percent, "peakHoldLeft");
+										UpdatePeakHold("right", rightData.percent, "peakHoldRight");
 
 										document.getElementById("theMotherOfAllVolumeContainers").style.visibility = `visible`;
 									}
@@ -106,13 +152,6 @@ function connectws() {
 					break;
 				case 7:		// RequestResponse OpCode
 					switch (data.d.requestType) {
-						case "GetStats":
-							{
-								let responseData = data.d.responseData;
-								activeFps = `${responseData.activeFps.toFixed(1)}`;
-								const cpu = `${responseData.cpuUsage.toFixed(1)}%`;
-								const memory = `${responseData.memoryUsage.toFixed(1)}MB`;
-								
 								const averageFrameRenderTime = `${responseData.averageFrameRenderTime.toFixed(1)}ms`;
 								const outputSkippedFrames = responseData.outputSkippedFrames;
 								const outputTotalFrames = responseData.outputTotalFrames;
@@ -224,7 +263,7 @@ function connectws() {
 						case "GetInputMute":
 							{
 								let responseData = data.d.responseData;
-								console.log(responseData);
+								//console.log(responseData);
 								if (responseData.inputMuted)
 									document.getElementById("micMuteIcon").style.visibility = `visible`;
 								else
@@ -244,6 +283,51 @@ function connectws() {
 //////////////////////
 // HELPER FUNCTIONS //
 //////////////////////
+
+function GetObsMeterData(mul) {
+	const minDb = -60.0;
+	const maxDb = 0.0;
+
+	if (!mul || mul <= 0) {
+		return { percent: 0, mask: 100 };
+	}
+
+	const db = 20 * Math.log10(mul);
+	const clampedDb = Math.max(minDb, Math.min(maxDb, db));
+	const percent = ((clampedDb - minDb) / (maxDb - minDb)) * 100;
+
+	return { percent: percent, mask: 100 - percent };
+}
+
+function UpdatePeakHold(channel, currentPercent, elementId) {
+	const el = document.getElementById(elementId);
+	if (!el) return;
+
+	const now = Date.now();
+	const state = peakHoldState[channel];
+
+	// If current volume hits or exceeds the stored peak, jump immediately and hold for 1.5s
+	if (currentPercent >= state.percent) {
+		state.percent = currentPercent;
+		state.holdUntil = now + 1500;
+		TweenMax.killTweensOf(el);
+		el.style.bottom = `${state.percent}%`;
+	} 
+	// Once the 1.5s hold expires, decay the peak line smoothly downward
+	else if (now > state.holdUntil && state.percent > 0) {
+		state.percent = Math.max(currentPercent, state.percent - 1.5);
+		TweenMax.to(el, 0.08, { bottom: `${state.percent}%`, ease: Linear.easeNone, overwrite: "auto" });
+	}
+
+	// Match the peak line color to the OBS zone it sits in
+	if (state.percent >= 83.33) {
+		el.style.backgroundColor = "#ff4d4d"; // Bright Red (-10 to 0 dB)
+	} else if (state.percent >= 66.67) {
+		el.style.backgroundColor = "#ffd24d"; // Bright Yellow (-20 to -10 dB)
+	} else {
+		el.style.backgroundColor = "#52ff63"; // Bright Green (-60 to -20 dB)
+	}
+}
 
 function obswsSendRequest(ws, data) {
 	ws.send(
