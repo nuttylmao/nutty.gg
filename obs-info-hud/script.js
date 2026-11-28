@@ -26,94 +26,103 @@ let previousOutputTimecode = 0;
 let previousOutputBytes = 0;
 let activeFps;
 
-function connectws() {
-if ("WebSocket" in window) {
-isIdentified = false;
-ws = new WebSocket("ws://" + obsServerAddress + ":" + obsServerPort + "/");
-
-// Reconnect
-ws.onclose = function () {
-isIdentified = false;
-SetConnectionStatus(false);
-setTimeout(connectws, 5000);
-};
-
-ws.onerror = function () {
-isIdentified = false;
-};
-
-ws.onopen = async function () {
-}
-
-ws.onmessage = async function (event) {
-let data = JSON.parse(event.data);
-
-switch (data.op) {
-case 0:// Hello OpCode
-case 3:// Reidentify OpCode
-let salt = data.d.authentication != null ? data.d.authentication.salt : "";
-let challenge = data.d.authentication != null ? data.d.authentication.challenge : "";
-
-let secret = await sha256(obsServerPassword + salt);
-let base64_secret = hexToBase64(secret);
-
-let auth_string = await sha256(base64_secret + challenge);
-let base64_auth_string = hexToBase64(auth_string);
-
-ws.send(
-JSON.stringify({
-op: 1,
-d: {
-rpcVersion: 1,
-authentication: base64_auth_string,
-eventSubscriptions: 1 << 16
-}
-})
-);
-break;
-case 2:// Identify OpCode
-console.log("Connected to OBS!");
-isIdentified = true;
-SetConnectionStatus(true);
-GetProfileList();
-GetStats();
-GetStreamStatus();
-GetRecordStatus();
-if (obsMicInput != "") GetInputMute();
-break;
-case 5:// Event OpCode
-switch (data.d.eventType) {
-case ("InputVolumeMeters"):
-let eventData = data.d.eventData;
-eventData.inputs.forEach((input) => {
-if (input.inputName == obsMicInput) {
-if (input.inputLevelsMul.length == 0) {
-document.getElementById("theMotherOfAllVolumeContainers").style.visibility = `hidden`;
-}
-else {
-let leftMeter = document.getElementById("theGreenShitThatsInsideTheOtherContainerLeft");
-let rightMeter = document.getElementById("theGreenShitThatsInsideTheOtherContainerRight");
-
-var tl = new TimelineMax();
-tl
-.to(leftMeter, 0.1, { height: + 100 * input.inputLevelsMul[0][1] + "%", ease: Linear.easeNone });
-
-tl = new TimelineMax();
-tl
-.to(rightMeter, 0.1, { height: + 100 * input.inputLevelsMul[1][1] + "%", ease: Linear.easeNone });
-
-document.getElementById("theMotherOfAllVolumeContainers").style.visibility = `visible`;
-}
-}
+const connectionStatus = new ConnectionStatus({
+	showDelay: 1000,
+    disconnectedMessage: "Connecting to Streamer.bot..."
 });
-break;
-}
-break;
-case 7:// RequestResponse OpCode
-if (!data.d.requestStatus?.result || !data.d.responseData) {
-break;
-}
-switch (data.d.requestType) {
+
+connectionStatus.setConnected(false);
+
+function connectws() {
+	if ("WebSocket" in window) {
+		isIdentified = false;
+		ws = new WebSocket("ws://" + obsServerAddress + ":" + obsServerPort + "/");
+
+		ws.onerror = function () {
+			isIdentified = false;
+		};
+
+		// Reconnect
+		ws.onclose = function () {
+			isIdentified = false;
+			connectionStatus.setConnected(false);
+			document.getElementById("mainContainer").style.visibility = "hidden";
+			setTimeout(connectws, 5000);
+		};
+
+		ws.onopen = async function () {
+		}
+
+		ws.onmessage = async function (event) {
+			let data = JSON.parse(event.data);
+
+			switch (data.op) {
+				case 0:		// Hello OpCode
+				case 3:		// Reidentify OpCode
+					let salt = data.d.authentication != null ? data.d.authentication.salt : "";
+					let challenge = data.d.authentication != null ? data.d.authentication.challenge : "";
+
+					let secret = await sha256(obsServerPassword + salt);
+					let base64_secret = hexToBase64(secret);
+
+					let auth_string = await sha256(base64_secret + challenge);
+					let base64_auth_string = hexToBase64(auth_string);
+
+					ws.send(
+						JSON.stringify({
+							op: 1,
+							d: {
+								rpcVersion: 1,
+								authentication: base64_auth_string,
+								eventSubscriptions: 1 << 16
+							}
+						})
+					);
+					break;
+				case 2:		// Identify OpCode
+					console.log("Connected to OBS!");
+					isIdentified = true;
+					connectionStatus.setConnected(true);
+					document.getElementById("mainContainer").style.visibility = "visible";
+					GetProfileList();
+					GetStats();
+					GetStreamStatus();
+					GetRecordStatus();
+					if (obsMicInput != "") GetInputMute();
+					break;
+				case 5:		// Event OpCode
+					switch (data.d.eventType) {
+						case ("InputVolumeMeters"):
+							let eventData = data.d.eventData;
+							eventData.inputs.forEach((input) => {
+								if (input.inputName == obsMicInput) {
+									if (input.inputLevelsMul.length == 0) {
+										document.getElementById("theMotherOfAllVolumeContainers").style.visibility = `hidden`;
+									}
+									else {
+										let leftMeter = document.getElementById("theGreenShitThatsInsideTheOtherContainerLeft");
+										let rightMeter = document.getElementById("theGreenShitThatsInsideTheOtherContainerRight");
+
+										var tl = new TimelineMax();
+										tl
+											.to(leftMeter, 0.1, { height: + 100 * input.inputLevelsMul[0][1] + "%", ease: Linear.easeNone });
+
+										tl = new TimelineMax();
+										tl
+											.to(rightMeter, 0.1, { height: + 100 * input.inputLevelsMul[1][1] + "%", ease: Linear.easeNone });
+
+										document.getElementById("theMotherOfAllVolumeContainers").style.visibility = `visible`;
+									}
+								}
+							});
+							break;
+					}
+					break;
+				case 7:		// RequestResponse OpCode
+					if (!data.d.requestStatus?.result || !data.d.responseData) {
+						break;
+					}
+					switch (data.d.requestType) {
 						case "GetStats":
 							{
 								let responseData = data.d.responseData;
@@ -400,26 +409,6 @@ function hexToBase64(hexstring) {
 //////////////////////
 // WEBSOCKET STATUS //
 //////////////////////
-
-// This function sets the visibility of the Streamer.bot status label on the overlay
-function SetConnectionStatus(connected) {
-	let statusContainer = document.getElementById("statusContainer");
-	
-	if (connected) {
-		statusContainer.style.background = "#2FB774";
-		statusContainer.innerText = "Connected!";
-		mainContainer.style.visibility = `visible`;
-		var tl = new TimelineMax();
-		tl
-			.to(statusContainer, 2, { opacity: 0, ease: Linear.easeNone });
-	}
-	else {
-		statusContainer.style.background = "#D12025";
-		statusContainer.innerText = "Connecting...";
-		statusContainer.style.opacity = 1;
-		mainContainer.style.visibility = `hidden`;
-	}
-}
 
 connectws();
 

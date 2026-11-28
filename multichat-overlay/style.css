@@ -3,7 +3,6 @@
 	padding: 0;
 	--margin: 20px;
 	--border-radius: 0.5em;
-	/* --line-spacing: 1.7em; */
 }
 
 body {
@@ -20,20 +19,6 @@ html {
 	color: white;
 	text-shadow: 2px 2px 5px rgba(0, 0, 0, 0.5);
 	overflow-wrap: break-word;
-}
-
-#statusContainer {
-	font-weight: 500;
-	font-size: 30px;
-	text-align: center;
-	background-color: #D12025;
-	color: white;
-	padding: 10px;
-	border-radius: 10px;
-	position: absolute;
-	top: 50%;
-	left: 50%;
-	transform: translate(-50%, -50%);
 }
 
 #mainContainer {
@@ -61,7 +46,7 @@ html {
 
 li {
 	list-style: none;
-	overflow: hidden;
+	/* overflow: hidden; */
 	max-height: 0;
 	margin: 10px 0px 0px 0px;
 	transition: all 1s ease-in-out;
@@ -111,6 +96,10 @@ li {
 	display: flex;
 	flex-direction: row;
 	gap: 0.5em;
+}
+
+#message {
+	word-break: break-word; /* Break long words if necessary */
 }
 
 .add-this-class-to-the-thing-to-make-all-the-text-centered-vertically-because-that-looks-much-better {
@@ -164,6 +153,11 @@ li {
 	height: 1.5em;
 	margin: 1px;
 	transform: translate(0px, 0.4em);
+}
+
+.gif {
+	width: auto;
+	padding: 20px 0px;
 }
 
 .productImage {
@@ -224,17 +218,18 @@ li {
 	transform: translate(0px, 0.25em);
 }
 
+.kick-gift,
 .tiktok-gift {
 	display: flex;
 	flex-direction: row;
 	align-items: center;
 	gap: 1em;
-	padding: 0.5em 1em;
+	padding: 0.5em;
 	border-radius: var(--border-radius);
 	max-width: 100%;
-	background: linear-gradient(#262626BF, #000000BF) !important;
 }
 
+.kick-gift-avatar,
 .tiktok-gift-avatar {
 	height: 3em;
 	margin: 1px;
@@ -243,17 +238,37 @@ li {
 	flex-shrink: 0;
 }
 
+.kick-gift-contents,
 .tiktok-gift-message {
 	flex-grow: 1;
-	white-space: nowrap;		/* keeps text in a single line */
-	overflow: hidden;			/* hides overflowed content */
-	text-overflow: ellipsis;	/* adds the "..." at the end */
+	/* white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis; */
+	gap: 1em;
+}
+
+/* .kick-gift-contents {
+	text-align: center;
+} */
+
+#kick-gift-message {
+	font-size: 0.9em;
+}
+
+.kick-gift-sticker,
+.tiktok-gift-sticker {
+	flex-shrink: 0;
+	justify-content: flex-end;
+
+	filter: drop-shadow(5px 5px 5px #00000060);
 }
 
 .tiktok-gift-sticker {
 	height: 2.5em;
-	flex-shrink: 0;
-	justify-content: flex-end;
+}
+
+.kick-gift-sticker {
+	height: 2.5em;
 }
 
 #tiktok-gift-repeat-count {
@@ -292,7 +307,7 @@ li {
 }
 
 .kick {
-	background: linear-gradient(#53fc18, #005600) !important;
+	background: linear-gradient(#32b602, #005600) !important;
 }
 
 .streamlabs {

@@ -113,6 +113,14 @@ switch (timerPosition) {
 // STREAMER.BOT CLIENT //
 /////////////////////////
 
+const connectionStatus = new ConnectionStatus({
+    name: "Streamer.bot",
+	showDelay: 1000,
+    disconnectedMessage: "Connecting to Streamer.bot..."
+});
+
+connectionStatus.setConnected(false);
+
 const client = new StreamerbotClient({
 	host: sbServerAddress,
 	port: sbServerPort,
@@ -120,12 +128,12 @@ const client = new StreamerbotClient({
 	onConnect: (data) => {
 		console.log(`Streamer.bot successfully connected to ${sbServerAddress}:${sbServerPort}`)
 		console.debug(data);
-		SetConnectionStatus(true);
+		connectionStatus.setConnected(true);
 	},
 
 	onDisconnect: () => {
 		console.error(`Streamer.bot disconnected from ${sbServerAddress}:${sbServerPort}`)
-		SetConnectionStatus(false);
+		connectionStatus.setConnected(false);
 	}
 });
 
@@ -146,8 +154,8 @@ client.on('Twitch.UpcomingAd', (response) => {
 /////////////////////
 
 function TwitchAdRun(data) {
-	const duration = data.length_seconds;
-	
+	const duration = data.lengthSeconds ?? data.length_seconds;
+
 	// Unset the upcoming ad countdown warning
 	upcomingAdWarningStartDelay = null;
 
@@ -160,8 +168,7 @@ function TwitchAdRun(data) {
 }
 
 function TwitchUpcomingAd(data) {
-	if (upcomingAdWarningStartDelay != null)
-	{
+	if (upcomingAdWarningStartDelay != null) {
 		console.debug('Countdown already started, skipping...');
 		return;
 	}
@@ -269,7 +276,7 @@ function TimerLabelAnimation(duration) {
 function UpcomingAdWarning(warningSeconds) {
 	if (!showUpcomingAdWarning)
 		return;
-	
+
 	// Check if the widget is in the middle of an animation
 	if (upcomingAdWarningLocked)
 		return;
@@ -307,44 +314,6 @@ function UpcomingAdWarning(warningSeconds) {
 // HELPER FUNCTIONS //
 //////////////////////
 
-function GetBooleanParam(paramName, defaultValue) {
-	const urlParams = new URLSearchParams(window.location.search);
-	const paramValue = urlParams.get(paramName);
-
-	if (paramValue === null) {
-		return defaultValue; // Parameter not found
-	}
-
-	const lowercaseValue = paramValue.toLowerCase(); // Handle case-insensitivity
-
-	if (lowercaseValue === 'true') {
-		return true;
-	} else if (lowercaseValue === 'false') {
-		return false;
-	} else {
-		return paramValue; // Return original string if not 'true' or 'false'
-	}
-}
-
-function GetIntParam(paramName, defaultValue) {
-	const urlParams = new URLSearchParams(window.location.search);
-	const paramValue = urlParams.get(paramName);
-
-	if (paramValue === null) {
-		return defaultValue; // or undefined, or a default value, depending on your needs
-	}
-
-	console.log(paramValue);
-
-	const intValue = parseInt(paramValue, 10); // Parse as base 10 integer
-
-	if (isNaN(intValue)) {
-		return null; // or handle the error in another way, e.g., throw an error
-	}
-
-	return intValue;
-}
-
 String.prototype.toHHMMSS = function () {
 	var sec_num = parseInt(this, 10); // don't forget the second param
 	var hours = Math.floor(sec_num / 3600);
@@ -358,24 +327,20 @@ String.prototype.toHHMMSS = function () {
 	return minutes + ':' + seconds;
 }
 
-function IsNullOrWhitespace(str) {
-	return /^\s*$/.test(str);
-}
-
 function formatTime(seconds) {
-  seconds = Math.floor(seconds); // Round down to nearest whole second
+	seconds = Math.floor(seconds); // Round down to nearest whole second
 
-  if (seconds < 60) {
-    return `${seconds}`;
-  }
+	if (seconds < 60) {
+		return `${seconds}`;
+	}
 
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
+	const mins = Math.floor(seconds / 60);
+	const secs = seconds % 60;
 
-  // Pad seconds with a leading zero if less than 10
-  const paddedSecs = secs.toString().padStart(2, '0');
+	// Pad seconds with a leading zero if less than 10
+	const paddedSecs = secs.toString().padStart(2, '0');
 
-  return `${mins}:${paddedSecs}`;
+	return `${mins}:${paddedSecs}`;
 }
 
 ////////////////////
@@ -398,31 +363,4 @@ function testAd() {
 
 function testUpcomingAdWarning() {
 	UpcomingAdWarning(warningSeconds);
-}
-
-
-
-
-///////////////////////////////////
-// STREAMER.BOT WEBSOCKET STATUS //
-///////////////////////////////////
-
-// This function sets the visibility of the Streamer.bot status label on the overlay
-function SetConnectionStatus(connected) {
-	let statusContainer = document.getElementById("statusContainer");
-	if (connected) {
-		statusContainer.style.background = "#2FB774";
-		statusContainer.innerText = "Connected!";
-		statusContainer.style.opacity = 1;
-		setTimeout(() => {
-			statusContainer.style.transition = "all 2s ease";
-			statusContainer.style.opacity = 0;
-		}, 10);
-	}
-	else {
-		statusContainer.style.background = "#D12025";
-		statusContainer.innerText = "Connecting...";
-		statusContainer.style.transition = "";
-		statusContainer.style.opacity = 1;
-	}
 }

@@ -7,7 +7,6 @@ const urlParams = new URLSearchParams(queryString);
 
 const sbServerAddress = urlParams.get("address") || "127.0.0.1";
 const sbServerPort = urlParams.get("port") || "8080";
-const avatarMap = new Map();
 
 const mainContainer = document.getElementById('mainContainer');
 const alertBox = document.getElementById('alertBox');
@@ -28,7 +27,6 @@ let alertQueue = [];
 // GLOBAL VARS //
 /////////////////
 
-const kickPusherWsUrl = 'wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679?protocol=7&client=js&version=7.6.0&flash=false';
 let kickSubBadges = [];
 
 
@@ -64,25 +62,36 @@ const showTwitchSubs = GetBooleanParam("showTwitchSubs", true);
 const twitchSubAction = urlParams.get("twitchSubAction") || "";
 const showTwitchChannelPointRedemptions = GetBooleanParam("showTwitchChannelPointRedemptions", true);
 const twitchChannelPointRedemptionAction = urlParams.get("twitchChannelPointRedemptionAction") || "";
+const showTwitchPowerUpRedemptions = GetBooleanParam("showTwitchPowerUpRedemptions", true);
+const twitchPowerUpRedemptionAction = urlParams.get("twitchPowerUpRedemptionAction") || "";
 const showTwitchCheers = GetBooleanParam("showTwitchCheers", true);
 const twitchCheerAction = urlParams.get("twitchCheerAction") || "";
 const showTwitchRaids = GetBooleanParam("showTwitchRaids", true);
 const twitchRaidAction = urlParams.get("twitchRaidAction") || "";
+const showTwitchWatchStreaks = GetBooleanParam("showTwitchWatchStreaks", true);
+const twitchWatchStreaksAction = urlParams.get("twitchWatchStreaksAction") || "";
 
 // Which Kick alerts do you want to see?
-let kickUsername = urlParams.get("kickUsername") || "";
+const showKickFollows = GetBooleanParam("showKickFollows", false);
+const kickFollowAction = urlParams.get("kickFollowAction") || "";
 const showKickSubs = GetBooleanParam("showKickSubs", true);
 const kickSubAction = urlParams.get("kickSubAction") || "";
 const showKickChannelPointRedemptions = GetBooleanParam("showKickChannelPointRedemptions", true);
 const kickChannelPointRedemptionAction = urlParams.get("kickChannelPointRedemptionAction") || "";
 const showKickHosts = GetBooleanParam("showKickHosts", true);
 const kickHostAction = urlParams.get("kickHostAction") || "";
+const showKickGifts = GetBooleanParam("showKickGifts", true);
+const kickGiftAction = urlParams.get("kickGiftAction") || "";
 
 // Which YouTube alerts do you want to see?
 const showYouTubeSuperChats = GetBooleanParam("showYouTubeSuperChats", true);
 const youtubeSuperChatAction = urlParams.get("youtubeSuperChatAction") || "";
 const showYouTubeSuperStickers = GetBooleanParam("showYouTubeSuperStickers", true);
 const youtubeSuperStickerAction = urlParams.get("youtubeSuperStickerAction") || "";
+const showYouTubeJewelsGifted = GetBooleanParam("showYouTubeJewelsGifted", true);
+const youtubeJewelsGiftedAction = urlParams.get("youtubeJewelsGiftedAction") || "";
+const showYouTubeSubscribers = GetBooleanParam("showYouTubeSubscribers", false);
+const youtubeSubscriberAction = urlParams.get("youtubeSubscriberAction") || "";
 const showYouTubeMemberships = GetBooleanParam("showYouTubeMemberships", true);
 const youtubeMembershipAction = urlParams.get("youtubeMembershipAction") || "";
 
@@ -106,9 +115,15 @@ const showTipeeeStreamDonations = GetBooleanParam("showTipeeeStreamDonations", f
 const tipeeestreamDonationAction = urlParams.get("tipeeestreamDonationAction") || "";
 const showFourthwallAlerts = GetBooleanParam("showFourthwallAlerts", false);
 const fourthwallAlertAction = urlParams.get("fourthwallAlertAction") || "";
+const skipFourthwallFreeOrders = GetBooleanParam("skipFourthwallFreeOrders", true);
 
-// Kick is stupid and turns underscores into dashes which fuck everything up, therefore do a find/replace to make it work good
-kickUsername = kickUsername.replace(/_/g, "-");
+////////////////////
+// HIDDEN OPTIONS //
+////////////////////
+
+let twitchUsername = urlParams.get("twitchUsername") || "";
+let kickUsername = urlParams.get("kickUsername") || "";
+let youtubeUsername = urlParams.get("youtubeUsername") || "";
 
 // Set avatar visibility
 if (!showAvatar) {
@@ -118,7 +133,8 @@ if (!showAvatar) {
 }
 
 // Set fonts for the widget
-document.body.style.fontFamily = font;
+if (font)
+	document.body.style.fontFamily = `'${font}'`;
 document.body.style.fontSize = `${fontSize}px`;
 document.body.style.color = fontColor;
 
@@ -157,6 +173,14 @@ switch (alignment)
 // STREAMER.BOT CLIENT //
 /////////////////////////
 
+const connectionStatus = new ConnectionStatus({
+    name: "Streamer.bot",
+	showDelay: 1000,
+    disconnectedMessage: "Connecting to Streamer.bot..."
+});
+
+connectionStatus.setConnected(false);
+
 const client = new StreamerbotClient({
 	host: sbServerAddress,
 	port: sbServerPort,
@@ -164,12 +188,13 @@ const client = new StreamerbotClient({
 	onConnect: (data) => {
 		console.log(`Streamer.bot successfully connected to ${sbServerAddress}:${sbServerPort}`)
 		console.debug(data);
-		SetConnectionStatus(true);
+		connectionStatus.setConnected(true);
+		KickConnect();
 	},
 
 	onDisconnect: () => {
 		console.error(`Streamer.bot disconnected from ${sbServerAddress}:${sbServerPort}`)
-		SetConnectionStatus(false);
+		connectionStatus.setConnected(false);
 	}
 });
 
@@ -208,9 +233,19 @@ client.on('Twitch.RewardRedemption', (response) => {
 	TwitchRewardRedemption(response.data);
 })
 
+client.on('Twitch.CustomPowerUpRedemption', (response) => {
+	console.debug(response.data);
+	TwitchCustomPowerUpRedemption(response.data);
+})
+
 client.on('Twitch.Raid', (response) => {
 	console.debug(response.data);
 	TwitchRaid(response.data);
+})
+
+client.on('Twitch.WatchStreak', (response) => {
+	console.debug(response.data);
+	TwitchWatchStreak(response.data);
 })
 
 client.on('YouTube.SuperChat', (response) => {
@@ -223,6 +258,16 @@ client.on('YouTube.SuperSticker', (response) => {
 	YouTubeSuperSticker(response.data);
 })
 
+client.on('YouTube.JewelsGifted', (response) => {
+	console.debug(response.data);
+	YouTubeJewelsGifted(response.data);
+})
+
+client.on('YouTube.NewSubscriber', (response) => {
+	console.debug(response.data);
+	YouTubeNewSubscriber(response.data);
+})
+
 client.on('YouTube.NewSponsor', (response) => {
 	console.debug(response.data);
 	YouTubeNewSponsor(response.data);
@@ -231,6 +276,11 @@ client.on('YouTube.NewSponsor', (response) => {
 client.on('YouTube.GiftMembershipReceived', (response) => {
 	console.debug(response.data);
 	YouTubeGiftMembershipReceived(response.data);
+})
+
+client.on('Kick.Follow', (response) => {
+	console.debug(response.data);
+	KickFollow(response.data);
 })
 
 client.on('Streamlabs.Donation', (response) => {
@@ -311,11 +361,28 @@ client.on('Fourthwall.GiftDrawEnded', (response) => {
 
 // Connect and handle Pusher WebSocket
 async function KickConnect() {
+	// Fetch from Streamer.bot
+	const broadcasterInfo = await client.getBroadcaster();
+
+	// This code has nothing to do with Kick, but it's a really good place to get Twitch and YouTube usernames as well, because I'm built different like that
+	if (broadcasterInfo.platforms.twitch)
+		twitchUsername = broadcasterInfo.platforms.twitch.broadcastUserName;
+	if (broadcasterInfo.platforms.youtube)
+		youtubeUsername = broadcasterInfo.platforms.youtube.broadcastUserName;
+
+	// If user has not manually set Kick username, try to grab if from Streamer.bot
 	if (!kickUsername)
-		return;
+	{		
+		if (broadcasterInfo.platforms.kick)
+			kickUsername = broadcasterInfo.platforms.kick.broadcasterLogin;
+		else
+			return;
+	}
 
 	// Channel to subscribe to (you'll need the correct channel name here)
-	const chatroomId = await GetKickChatroomId(kickUsername);
+    const kickIds = await GetKickIds(kickUsername);
+    const chatroomId = kickIds.chatroomId;
+    const channelId = kickIds.channelId;
 
 	// Cache subscriber badges
 	kickSubBadges = await GetKickSubBadges(kickUsername);
@@ -325,7 +392,7 @@ async function KickConnect() {
     // Reconnect
     websocket.onclose = function () {
         console.log(`Reconnecting to ${kickUsername}...`);
-        setTimeout(connectPusher, 5000);
+        setTimeout(KickConnect, 5000);
     };
 
 	websocket.onopen = function () {
@@ -348,6 +415,7 @@ async function KickConnect() {
                 websocket.send(JSON.stringify({ event: 'pusher:subscribe', data: { channel: `chatrooms.${chatroomId}` } }));
                 websocket.send(JSON.stringify({ event: 'pusher:subscribe', data: { channel: `chatrooms.${chatroomId}.v2` } }));
                 websocket.send(JSON.stringify({ event: 'pusher:subscribe', data: { channel: `predictions-channel-${chatroomId}` } }));
+                websocket.send(JSON.stringify({ event: 'pusher:subscribe', data: { channel: `channel_${channelId}` } }));
 				console.log(`[Pusher] Sent subscription request to channel: ${chatroomId}`);
 			}
 
@@ -370,6 +438,9 @@ async function KickConnect() {
 				case 'StreamHostEvent':
 					KickStreamHost(eventArgs);
 					break;
+				case 'KicksGifted':
+					KickKicksGifted(eventArgs);
+					break;
 			}
 		}
 		catch (error) {
@@ -377,9 +448,6 @@ async function KickConnect() {
 		}
 	}
 }
-
-// Try connect when window is loaded
-window.addEventListener('load', KickConnect);
 
 
 
@@ -446,7 +514,7 @@ async function TwitchFollow(data) {
 		return;
 
 	// Set the text
-	const username = data.user_name;
+	const username = data.targetUser.name;
 
 	// Render avatars
 	const avatarURL = await GetAvatar(username, 'twitch');
@@ -469,42 +537,12 @@ async function TwitchCheer(data) {
 		return;
 
 	// Set the text
-	const username = data.message.displayName;
+	const username = data.user.login;
 	const bits = data.bits;
-	let message = data.message.message;
+	let message = ConstructMessageFromParts(data.parts);
 
 	// Render avatars
 	const avatarURL = await GetAvatar(username, 'twitch');
-
-	// Render emotes
-	for (i in data.emotes) {
-		const emoteElement = `<img src="${data.emotes[i].imageUrl}" class="emote"/>`;
-		const emoteName = EscapeRegExp(data.emotes[i].name);
-
-		let regexPattern = emoteName;
-
-		// Check if the emote name consists only of word characters (alphanumeric and underscore)
-		if (/^\w+$/.test(emoteName)) {
-			regexPattern = `\\b${emoteName}\\b`;
-		}
-		else {
-			// For non-word emotes, ensure they are surrounded by non-word characters or boundaries
-			regexPattern = `(?:^|[^\\w])${emoteName}(?:$|[^\\w])`;
-		}
-
-		const regex = new RegExp(regexPattern, 'g');
-		message = message.replace(regex, emoteElement);
-	}
-
-	// Render cheermotes
-	for (i in data.cheerEmotes) {
-		const bits = data.cheerEmotes[i].bits;
-		const imageUrl = data.cheerEmotes[i].imageUrl;
-		const name = data.cheerEmotes[i].name;
-		const cheerEmoteElement = `<img src="${imageUrl}" class="emote"/>`;
-		const bitsElements = `<span class="bits">${bits}</span>`
-		message = message.replace(new RegExp(`\\b${name}${bits}\\b`, 'i'), cheerEmoteElement + bitsElements);
-	}
 
 	UpdateAlertBox(
 		'twitch',
@@ -525,8 +563,8 @@ async function TwitchSub(data) {
 
 	// Set the text
 	const username = data.user.name;
-	const subTier = data.sub_tier;
-	const isPrime = data.is_prime;
+	const subTier = data.sub_tier ?? data.subTier;
+	const isPrime = data.is_prime ?? data.isPrime;
 
 	// Render avatars
 	const avatarURL = await GetAvatar(username, 'twitch');
@@ -671,14 +709,14 @@ async function TwitchRewardRedemption(data) {
 	if (!showTwitchChannelPointRedemptions)
 		return;
 
-	const username = data.user_name;
+	const username = data.user_name ?? data.user.name;
 	const rewardName = data.reward.title;
 	const cost = data.reward.cost;
-	const userInput = data.user_input;
+	const userInput = data.user_input ?? data.userInput;
 	const channelPointIcon = `<img src="icons/badges/twitch-channel-point.png" class="platform" style="height: 1em"/>`;
 
 	// Render avatars
-	const avatarURL = await GetAvatar(data.user_login, 'twitch');
+	const avatarURL = await GetAvatar(data.user_login ?? data.user.login, 'twitch');
 
 	UpdateAlertBox(
 		'twitch',
@@ -689,6 +727,34 @@ async function TwitchRewardRedemption(data) {
 		username,
 		userInput,
 		twitchChannelPointRedemptionAction,
+		data
+	);
+}
+
+async function TwitchCustomPowerUpRedemption(data) {
+	if (!showTwitchPowerUpRedemptions)
+		return;
+
+	let username = data.user.name;
+	if (data.user.name.toLowerCase() != data.user.login.toLowerCase())
+		username = `${data.user.name} (${data.user.login})`;
+	const powerUpName = data.customPowerUp.title;
+	const cost = data.customPowerUp.bits;
+	const userInput = data.userInput;
+	const bitIcon = `<img src="icons/badges/twitch-bit.svg" class="platform" style="height: 1em"/>`;
+
+	// Render avatars
+	const avatarURL = await GetAvatar(data.user.login, 'twitch');
+
+	UpdateAlertBox(
+		'twitch',
+		avatarURL,
+		`${username} redeemed`,
+		`${powerUpName} ${bitIcon} ${cost}`,
+		'',
+		username,
+		userInput,
+		twitchPowerUpRedemptionAction,
 		data
 	);
 }
@@ -713,6 +779,31 @@ async function TwitchRaid(data) {
 		username,
 		'',
 		twitchRaidAction,
+		data
+	);
+}
+
+async function TwitchWatchStreak(data) {
+	if (!showTwitchWatchStreaks)
+		return;
+
+	// Render avatars
+	const avatarURL = await GetAvatar(data.user.login, 'twitch');
+
+	// Set the text
+	// TODO: Streamer.bot v1.0.5-alpha3 changed the data sent with this event, so for backwards compatibility we need to check for both the old and new properties
+	const displayName = data.displayName ?? data.user.name;
+	const watchStreak = data.watchStreak ?? data.streak_count ?? data.streakCount;
+	
+	UpdateAlertBox(
+		'twitch',
+		avatarURL,
+		`${displayName}`,
+		`is currently on a ${watchStreak} stream streak!`,
+		'',
+		displayName,
+		'',
+		twitchWatchStreaksAction,
 		data
 	);
 }
@@ -753,6 +844,46 @@ function YouTubeSuperSticker(data) {
 		data.user.name,
 		'',
 		youtubeSuperStickerAction,
+		data
+	);
+}
+
+function YouTubeJewelsGifted(data) {
+	if (!showYouTubeJewelsGifted)
+		return;
+
+	UpdateAlertBox(
+		'youtube',
+		data.url,
+		`${data.user.name}`,
+		`gifted ${data.jewelsAmount} Jewels`,
+		'',
+		data.user.name,
+		'',
+		youtubeJewelsGiftedAction,
+		data
+	);
+}
+
+function YouTubeNewSubscriber(data) {
+	if (!showYouTubeSubscribers)
+		return;
+
+	// Set the text
+	const username = data.user.name;
+
+	// Render avatars
+	const avatarURL = data.user.profileImageUrl;
+
+	UpdateAlertBox(
+		'youtube',
+		avatarURL,
+		`${username}`,
+		`subscribed`,
+		``,
+		username,
+		``,
+		youtubeSubscriberAction,
 		data
 	);
 }
@@ -832,7 +963,7 @@ async function StreamElementsTip(data) {
 
 	UpdateAlertBox(
 		'streamelements',
-		''
+		'',
 		`${donater}`,
 		`donated ${currency}${formattedAmount}`,
 		``,
@@ -1055,6 +1186,10 @@ function FourthwallOrderPlaced(data) {
 	const message = DecodeHTMLString(data.statmessageus);
 	const itemImageUrl = data.variants[0].image;
 
+	// Skip free orders if the user has chosen to do so
+	if (skipFourthwallFreeOrders && orderTotal == 0)
+		return;
+
 	// If there user did not provide a username, just say "Someone"
 	if (user == undefined)
 		user = "Someone";
@@ -1227,28 +1362,28 @@ function FourthwallGiftDrawEnded(data) {
 	);
 }
 
-// async function KickFollow(data) {
-// 	if (!showKickFollows)
-// 		return;
+async function KickFollow(data) {
+	if (!showKickFollows)
+		return;
 
-// 	// Set the text
-// 	const username = data.user;
+	// Set the text
+	const username = data.user.name;
 
-// 	// Render avatars
-// 	const avatarURL = await GetAvatar(username, 'kick');
+	// Render avatars
+	const avatarURL = await GetAvatar(username, 'kick');
 
-// 	UpdateAlertBox(
-// 		'kick',
-// 		avatarURL,
-// 		`${username}`,
-// 		`followed`,
-// 		'',
-// 		username,
-// 		'',
-// 		kickFollowAction,
-// 		data
-// 	);
-// }
+	UpdateAlertBox(
+		'kick',
+		avatarURL,
+		`${username}`,
+		`followed`,
+		'',
+		username,
+		'',
+		kickFollowAction,
+		data
+	);
+}
 
 async function KickSubscription(data) {
 	if (!showKickSubs)
@@ -1365,6 +1500,32 @@ async function KickStreamHost(data) {
 	);
 }
 
+async function KickKicksGifted(data) {
+	if (!showKickGifts)
+		return;
+
+	// Set the text
+	const username = data.sender.username;
+	const tiktokIcon = `<img src="icons/platforms/kick.png" class="platform"/>`;
+	// const giftImg = `<img src=https://files.kick.com/kicks/gifts/${data.gift.gift_id.replace('_', '-')}.webp style="height: 1em"/>`;
+	const kickKicksIcon = `<img src=icons/badges/kick-kicks.svg style="height: 0.8em"/>`;
+	
+	// Render avatars
+	const avatarURL = `https://files.kick.com/kicks/gifts/${data.gift.gift_id.replace('_', '-')}.webp`;
+
+	UpdateAlertBox(
+		'kick',
+		avatarURL,
+		`${username}`,
+		`sent ${kickKicksIcon} ${data.gift.amount}`,
+		'',
+		username,
+		data.message,
+		kickGiftAction,
+		data
+	);
+}
+
 async function TikTokGift(data) {
 	if (!showTikTokGifts)
 		return;
@@ -1428,83 +1589,6 @@ async function TikTokSubscribe(data) {
 //////////////////////
 // HELPER FUNCTIONS //
 //////////////////////
-
-function GetBooleanParam(paramName, defaultValue) {
-	const urlParams = new URLSearchParams(window.location.search);
-	const paramValue = urlParams.get(paramName);
-
-	if (paramValue === null) {
-		return defaultValue; // Parameter not found
-	}
-
-	const lowercaseValue = paramValue.toLowerCase(); // Handle case-insensitivity
-
-	if (lowercaseValue === 'true') {
-		return true;
-	} else if (lowercaseValue === 'false') {
-		return false;
-	} else {
-		return paramValue; // Return original string if not 'true' or 'false'
-	}
-}
-
-function GetIntParam(paramName, defaultValue) {
-	const urlParams = new URLSearchParams(window.location.search);
-	const paramValue = urlParams.get(paramName);
-
-	if (paramValue === null) {
-		return defaultValue; // or undefined, or a default value, depending on your needs
-	}
-
-	console.log(paramValue);
-
-	const intValue = parseInt(paramValue, 10); // Parse as base 10 integer
-
-	if (isNaN(intValue)) {
-		return null; // or handle the error in another way, e.g., throw an error
-	}
-
-	return intValue;
-}
-
-async function GetAvatar(username, platform) {
-
-	// First, check if the username is hashed already
-	if (avatarMap.has(`${username}-${platform}`)) {
-		console.debug(`Avatar found for ${username} (${platform}). Retrieving from hash map.`)
-		return avatarMap.get(`${username}-${platform}`);
-	}
-
-	// If code reaches this point, the username hasn't been hashed, so retrieve avatar
-	switch (platform) {
-		case 'twitch':
-			{
-				console.debug(`No avatar found for ${username} (${platform}). Retrieving from Decapi.`)
-				let response = await fetch('https://decapi.me/twitch/avatar/' + username);
-				let data = await response.text();
-				avatarMap.set(`${username}-${platform}`, data);
-				return data;
-			}
-		case 'kick':
-			{
-				console.debug(`No avatar found for ${username} (${platform}). Retrieving from Kick.`)
-				let response = await fetch('https://kick.com/api/v2/channels/' + username);
-				console.log('https://kick.com/api/v2/channels/' + username)
-				let data = await response.json();
-				let avatarURL = data.user.profile_pic;
-				if (!avatarURL)
-					avatarURL = 'https://kick.com/img/default-profile-pictures/default2.jpeg';
-				avatarMap.set(`${username}-${platform}`, avatarURL);
-				return avatarURL;
-			}
-	}
-}
-
-function DecodeHTMLString(html) {
-	var txt = document.createElement("textarea");
-	txt.innerHTML = html;
-	return txt.value;
-}
 
 // I used Gemini for this shit so if it doesn't work, blame Google
 function FindFirstImageUrl(jsonObject) {
@@ -1710,43 +1794,6 @@ function UpdateAlertBox(platform, avatarURL, headerText, descriptionText, attrib
 
 }
 
-async function GetKickChatroomId(username) {
-	const url = `https://kick.com/api/v2/channels/${username}`;
-
-	try {
-		const response = await fetch(url);
-		if (!response.ok) {
-			throw new Error(`HTTP error ${response.status}`);
-		}
-
-		const data = await response.json();
-		if (data.chatroom && data.chatroom.id) {
-			return data.chatroom.id;
-		} else {
-			throw new Error("Chatroom ID not found in response.");
-		}
-	} catch (error) {
-		console.error("Failed to fetch chatroom ID:", error.message);
-		return null;
-	}
-}
-
-async function GetKickSubBadges(username) {
-	const response = await fetch(`https://kick.com/api/v2/channels/${username}`);
-	const data = await response.json();
-
-	return data.subscriber_badges || [];
-}
-
-function GetKickBadgeURL(data) {
-	switch (data.type) {
-		case 'subscriber':
-			return CalculateKickSubBadge(data.count);
-		default:
-			return `icons/badges/kick-${data.type}.svg`;
-	}
-}
-
 function CalculateKickSubBadge(months) {
   if (!Array.isArray(kickSubBadges)) return null;
 
@@ -1774,29 +1821,4 @@ async function testWidget()
 		`O-oooooooooo AAAAE-A-A-I-A-U- JO-oooooooooooo AAE-O-A-A-U-U-A- E-eee-ee-eee AAAAE-A-E-I-E-A-JO-ooo-oo-oo-oo EEEEO-A-AAA-AAAA`
 		//``
 	);
-}
-
-
-///////////////////////////////////
-// STREAMER.BOT WEBSOCKET STATUS //
-///////////////////////////////////
-
-// This function sets the visibility of the Streamer.bot status label on the overlay
-function SetConnectionStatus(connected) {
-	let statusContainer = document.getElementById("statusContainer");
-	if (connected) {
-		statusContainer.style.background = "#2FB774";
-		statusContainer.innerText = "Connected!";
-		statusContainer.style.opacity = 1;
-		setTimeout(() => {
-			statusContainer.style.transition = "all 2s ease";
-			statusContainer.style.opacity = 0;
-		}, 10);
-	}
-	else {
-		statusContainer.style.background = "#D12025";
-		statusContainer.innerText = "Connecting...";
-		statusContainer.style.transition = "";
-		statusContainer.style.opacity = 1;
-	}
 }
