@@ -299,7 +299,21 @@ body {
 	left: 50%;
 	transform: translate(-50%, 100%);
 	background-color: var(--background);
+	min-width: 100%;
+	white-space: nowrap;
+	padding: 0 4px;
+	text-align: center;
+}
+
+.lr-row {
+	display: flex;
+	justify-content: space-around;
 	width: 100%;
+}
+
+#micLabelLeft.mic-missing,
+#micLabelRight.mic-missing {
+	color: #ff4d4d;
 }
 
 #mainContainer {

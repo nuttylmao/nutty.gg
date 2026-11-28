@@ -79,6 +79,7 @@ function connectws() {
 		// Reconnect
 		ws.onclose = function () {
 			connectionStatus.setConnected(false);
+			document.getElementById("mainContainer").style.visibility = "hidden";
 			setTimeout(connectws, 5000);
 		};
 
@@ -106,7 +107,7 @@ function connectws() {
 							d: {
 								rpcVersion: 1,
 								authentication: base64_auth_string,
-								eventSubscriptions: 1 << 16
+								eventSubscriptions: (1 << 2) | (1 << 7) | (1 << 16)
 							}
 						})
 					);
@@ -114,9 +115,15 @@ function connectws() {
 				case 2:		// Identify OpCode
 					console.log("Connected to OBS!");
 					connectionStatus.setConnected(true);
+					document.getElementById("mainContainer").style.visibility = "visible";
+					if (obsMicInput != "") CheckMicInActiveScene();
 					break;
 				case 5:		// Event OpCode
 					switch (data.d.eventType) {
+						case ("CurrentProgramSceneChanged"):
+						case ("SceneItemEnableStateChanged"):
+							if (obsMicInput != "") CheckMicInActiveScene();
+							break;
 						case ("InputVolumeMeters"):
 							let eventData = data.d.eventData;
 							eventData.inputs.forEach((input) => {
@@ -125,6 +132,12 @@ function connectws() {
 										document.getElementById("theMotherOfAllVolumeContainers").style.visibility = `hidden`;
 									}
 									else {
+										// Safety net: if OBS is actively streaming live meter channels for a mic
+										// that has never been seen as a scene item, it is a Global Audio Device
+										if (!everSeenAsSceneItem && !micInCurrentScene) {
+											SetMicSceneStatus(true);
+										}
+
 										let leftMeter = document.getElementById("theGreenShitThatsInsideTheOtherContainerLeft");
 										let rightMeter = document.getElementById("theGreenShitThatsInsideTheOtherContainerRight");
 
@@ -152,6 +165,13 @@ function connectws() {
 					break;
 				case 7:		// RequestResponse OpCode
 					switch (data.d.requestType) {
+						case "GetStats":
+							{
+								let responseData = data.d.responseData;
+								activeFps = `${responseData.activeFps.toFixed(1)}`;
+								const cpu = `${responseData.cpuUsage.toFixed(1)}%`;
+								const memory = `${responseData.memoryUsage.toFixed(1)}MB`;
+								
 								const averageFrameRenderTime = `${responseData.averageFrameRenderTime.toFixed(1)}ms`;
 								const outputSkippedFrames = responseData.outputSkippedFrames;
 								const outputTotalFrames = responseData.outputTotalFrames;
@@ -270,6 +290,49 @@ function connectws() {
 									document.getElementById("micMuteIcon").style.visibility = `hidden`;
 							}
 							break;
+						case "GetCurrentProgramScene":
+							{
+								let responseData = data.d.responseData;
+								if (responseData && responseData.currentProgramSceneName) {
+									activeSceneCheckId = CreateGuid();
+									pendingSceneChecks[activeSceneCheckId] = { found: false, pendingRequests: 1 };
+									RequestSceneItemsForCheck(responseData.currentProgramSceneName, activeSceneCheckId, false);
+								}
+							}
+							break;
+						case "GetSceneItemList":
+						case "GetGroupSceneItemList":
+							{
+								let requestId = data.d.requestId;
+								let check = pendingSceneChecks[requestId];
+								if (check) {
+									check.pendingRequests--;
+									let items = data.d.responseData?.sceneItems || [];
+									for (let item of items) {
+										if (!item.sceneItemEnabled) continue;
+
+										if (item.sourceName === obsMicInput) {
+											check.found = true;
+										} else if (item.isGroup) {
+											check.pendingRequests++;
+											RequestSceneItemsForCheck(item.sourceName, requestId, true);
+										} else if (item.sourceType === "OBS_SOURCE_TYPE_SCENE") {
+											check.pendingRequests++;
+											RequestSceneItemsForCheck(item.sourceName, requestId, false);
+										}
+									}
+
+									if (check.found) {
+										SetMicSceneStatus(true);
+										delete pendingSceneChecks[requestId];
+									} else if (check.pendingRequests <= 0) {
+										SetMicSceneStatus(false);
+										delete pendingSceneChecks[requestId];
+									}
+								}
+							}
+							break;
+	
 					}
 					break;
 
@@ -328,6 +391,80 @@ function UpdatePeakHold(channel, currentPercent, elementId) {
 		el.style.backgroundColor = "#52ff63"; // Bright Green (-60 to -20 dB)
 	}
 }
+
+let activeSceneCheckId = null;
+let pendingSceneChecks = {};
+let micInCurrentScene = false;
+let everSeenAsSceneItem = false;
+
+function CheckMicInActiveScene() {
+	if (!obsMicInput || !ws || ws.readyState !== WebSocket.OPEN) return;
+	obswsSendRequest(ws, {
+		"requestType": "GetCurrentProgramScene",
+		"requestId": CreateGuid(),
+		"requestData": {}
+	});
+}
+
+function RequestSceneItemsForCheck(sceneOrGroupName, checkId, isGroup) {
+	obswsSendRequest(ws, {
+		"requestType": isGroup ? "GetGroupSceneItemList" : "GetSceneItemList",
+		"requestId": checkId,
+		"requestData": {
+			"sceneName": sceneOrGroupName
+		}
+	});
+}
+
+function SetMicSceneStatus(isInScene) {
+	micInCurrentScene = isInScene;
+	if (isInScene) {
+		everSeenAsSceneItem = true;
+	}
+
+	const leftLabel = document.getElementById("micLabelLeft");
+	const rightLabel = document.getElementById("micLabelRight");
+	if (!leftLabel || !rightLabel) return;
+
+	if (isInScene) {
+		leftLabel.textContent = "L";
+		rightLabel.textContent = "R";
+		leftLabel.classList.remove("mic-missing");
+		rightLabel.classList.remove("mic-missing");
+	} else {
+		leftLabel.textContent = "N";
+		rightLabel.textContent = "O";
+		leftLabel.classList.add("mic-missing");
+		rightLabel.classList.add("mic-missing");
+	}
+}
+
+function applyMicLabels(isActive) {
+	const leftLabel = document.getElementById("micLabelLeft");
+	const rightLabel = document.getElementById("micLabelRight");
+	if (!leftLabel || !rightLabel) return;
+
+	if (isActive) {
+		leftLabel.textContent = "L";
+		rightLabel.textContent = "R";
+		leftLabel.classList.remove("mic-missing");
+		rightLabel.classList.remove("mic-missing");
+	} else {
+		leftLabel.textContent = "N";
+		rightLabel.textContent = "O";
+		leftLabel.classList.add("mic-missing");
+		rightLabel.classList.add("mic-missing");
+	}
+}
+
+function SetMicSceneStatus(isInScene) {
+	micInCurrentScene = isInScene;
+	if (isInScene) {
+		everSeenAsSceneItem = true;
+	}
+	applyMicLabels(isInScene);
+}
+
 
 function obswsSendRequest(ws, data) {
 	ws.send(
