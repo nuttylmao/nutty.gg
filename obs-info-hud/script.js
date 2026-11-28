@@ -42,6 +42,15 @@ if (volumeMother && leftContainer && rightContainer) {
 		dbScale.appendChild(mark);
 	});
 	volumeMother.appendChild(dbScale);
+	
+	// 3. Create Minimalist Input Fader Track (Right Side)
+	const faderTrack = document.createElement("div");
+	faderTrack.id = "faderTrackContainer";
+	const faderFill = document.createElement("div");
+	faderFill.id = "faderFillBar";
+	faderTrack.appendChild(faderFill);
+	volumeMother.appendChild(faderTrack);
+
 }
 
 // Peak Hold state tracking
@@ -107,7 +116,7 @@ function connectws() {
 							d: {
 								rpcVersion: 1,
 								authentication: base64_auth_string,
-								eventSubscriptions: (1 << 2) | (1 << 7) | (1 << 16)
+								eventSubscriptions: (1 << 2) | (1 << 3) | (1 << 7) | (1 << 16)
 							}
 						})
 					);
@@ -116,11 +125,19 @@ function connectws() {
 					console.log("Connected to OBS!");
 					connectionStatus.setConnected(true);
 					document.getElementById("mainContainer").style.visibility = "visible";
-					if (obsMicInput != "") CheckMicInActiveScene();
+					if (obsMicInput != "") {
+						CheckMicInActiveScene();
+						GetInputVolume();
+					}
 					break;
 				case 5:		// Event OpCode
 					switch (data.d.eventType) {
 						case ("CurrentProgramSceneChanged"):
+							if (obsMicInput != "") {
+								CheckMicInActiveScene();
+								GetInputVolume();
+							}
+							break;
 						case ("SceneItemEnableStateChanged"):
 							if (obsMicInput != "") CheckMicInActiveScene();
 							break;
@@ -160,6 +177,11 @@ function connectws() {
 									}
 								}
 							});
+							break;
+						case ("InputVolumeChanged"):
+							if (data.d.eventData.inputName === obsMicInput) {
+								UpdateFaderBar(data.d.eventData.inputVolumeDb);
+							}
 							break;
 					}
 					break;
@@ -288,6 +310,14 @@ function connectws() {
 									document.getElementById("micMuteIcon").style.visibility = `visible`;
 								else
 									document.getElementById("micMuteIcon").style.visibility = `hidden`;
+							}
+							break;
+						case "GetInputVolume":
+							{
+								let responseData = data.d.responseData;
+								if (responseData && typeof responseData.inputVolumeDb === "number") {
+									UpdateFaderBar(responseData.inputVolumeDb);
+								}
 							}
 							break;
 						case "GetCurrentProgramScene":
@@ -442,6 +472,7 @@ function SetMicSceneStatus(isInScene) {
 function applyMicLabels(isActive) {
 	const leftLabel = document.getElementById("micLabelLeft");
 	const rightLabel = document.getElementById("micLabelRight");
+	const faderFill = document.getElementById("faderFillBar");
 	if (!leftLabel || !rightLabel) return;
 
 	if (isActive) {
@@ -449,11 +480,13 @@ function applyMicLabels(isActive) {
 		rightLabel.textContent = "R";
 		leftLabel.classList.remove("mic-missing");
 		rightLabel.classList.remove("mic-missing");
+		if (faderFill) faderFill.classList.remove("mic-missing");
 	} else {
 		leftLabel.textContent = "N";
 		rightLabel.textContent = "O";
 		leftLabel.classList.add("mic-missing");
 		rightLabel.classList.add("mic-missing");
+		if (faderFill) faderFill.classList.add("mic-missing");
 	}
 }
 
@@ -465,6 +498,40 @@ function SetMicSceneStatus(isInScene) {
 	applyMicLabels(isInScene);
 }
 
+function GetInputVolume() {
+	if (!obsMicInput || !ws || ws.readyState !== WebSocket.OPEN) return;
+	obswsSendRequest(ws, {
+		"requestType": "GetInputVolume",
+		"requestId": CreateGuid(),
+		"requestData": {
+			"inputName": obsMicInput
+		}
+	});
+}
+
+function UpdateFaderBar(volumeDb) {
+	const fillEl = document.getElementById("faderFillBar");
+	if (!fillEl) return;
+
+	const minDb = -60.0;
+	const maxDb = 0.0;
+
+	if (volumeDb === null || volumeDb <= minDb || !isFinite(volumeDb)) {
+		fillEl.style.height = "0%";
+		fillEl.classList.remove("boosted");
+		return;
+	}
+
+	const clampedDb = Math.max(minDb, Math.min(maxDb, volumeDb));
+	const percent = ((clampedDb - minDb) / (maxDb - minDb)) * 100;
+	fillEl.style.height = `${percent}%`;
+
+	if (volumeDb > 0.05) {
+		fillEl.classList.add("boosted");
+	} else {
+		fillEl.classList.remove("boosted");
+	}
+}
 
 function obswsSendRequest(ws, data) {
 	ws.send(

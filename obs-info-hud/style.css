@@ -143,16 +143,17 @@ body {
 #theMotherOfAllVolumeContainers {
 	position: absolute;
 	top: 10vw;
-	left: 4.5vw; /* Shifted slightly right to give room for left-side dB numbers */
+	left: 4.8vw; /* Cleared for 8px fader track + left-side dB numbers */
 	height: calc(100% - 20vw);
-	width: 2vw;
+	width: 2.2vw;
 	visibility: hidden;
 }
 
 #volumeMeterContainerLeft, #volumeMeterContainerRight {
 	position: absolute;
 	height: 100%;
-	width: 48%;
+	width: 50%;
+	box-sizing: border-box;
 	overflow: hidden;
 	background-color: #181818;
 	/* Fixed OBS color zones from bottom (0%) to top (100%) */
@@ -170,11 +171,13 @@ body {
 #volumeMeterContainerLeft {
 	left: 0%;
 	bottom: 0%;
+	border-right: 1.5px solid #000000;
 }
 
 #volumeMeterContainerRight {
 	right: 0%;
 	bottom: 0%;
+	border-left: 1.5px solid #000000;
 }
 
 /* Top-down dark curtain covering the inactive portion of the meter */
@@ -219,12 +222,12 @@ body {
 	pointer-events: none;
 }
 
-/* Left-Side dB Scale */
+/* Left-Side dB Scale (Shifted left to clear the 8px fader track) */
 #dbScaleContainer {
 	position: absolute;
 	top: 0;
 	bottom: 0;
-	left: -3.2vw;
+	left: calc(-3.2vw - 11px);
 	width: 3vw;
 	pointer-events: none;
 }
@@ -254,6 +257,36 @@ body {
 	box-shadow: 1px 1px 1px #000000;
 }
 
+/* Minimalist Solid Input Fader Track (8px wide, left edge of Stereo Meter) */
+#faderTrackContainer {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: -11px; /* 8px track width + 3px gap before left meter */
+	width: 8px;
+	background-color: rgba(15, 15, 15, 0.85);
+	border-radius: 3px;
+	overflow: hidden;
+	pointer-events: none;
+}
+
+#faderFillBar {
+	position: absolute;
+	bottom: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+	background-color: #3388ff; /* Solid OBS fader blue */
+	transition: height 0.08s linear, background-color 0.15s ease;
+}
+
+#faderFillBar.boosted {
+	background-color: #66b2ff;
+}
+
+#faderFillBar.mic-missing {
+	background-color: #ff4d4d;
+}
 
 #fpsContainer {
 	position: absolute;
