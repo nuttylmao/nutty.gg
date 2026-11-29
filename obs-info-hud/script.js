@@ -6,9 +6,9 @@ const queryString = window.location.search;
 const urlParams = new URLSearchParams(queryString);
 
 const obsServerAddress = urlParams.get("address") || "127.0.0.1";
-const obsServerPort = urlParams.get("port") || "4455";
-const obsServerPassword = urlParams.get("password") || "";
-const obsMicInput = urlParams.get("audio") || "";
+const obsServerPortRaw = urlParams.get("port");
+const obsServerPassword = urlParams.get("password");
+const obsMicInput = (urlParams.get("audio") || "").trim();
 const background = urlParams.get("background") || "";
 
 // Setup Peak Hold elements and dB Scale automatically
@@ -35,14 +35,13 @@ if (volumeMother && leftContainer && rightContainer) {
 	dbMarks.forEach(db => {
 		const mark = document.createElement("div");
 		mark.className = "db-mark";
-		// Map dB (-60 to 0) to bottom percentage (0% to 100%)
 		const bottomPercent = ((db + 60) / 60) * 100;
 		mark.style.bottom = `${bottomPercent}%`;
 		mark.innerHTML = `<span>${db}</span>`;
 		dbScale.appendChild(mark);
 	});
 	volumeMother.appendChild(dbScale);
-	
+
 	// 3. Create Minimalist Input Fader Track (Right Side)
 	const faderTrack = document.createElement("div");
 	faderTrack.id = "faderTrackContainer";
@@ -50,7 +49,6 @@ if (volumeMother && leftContainer && rightContainer) {
 	faderFill.id = "faderFillBar";
 	faderTrack.appendChild(faderFill);
 	volumeMother.appendChild(faderTrack);
-
 }
 
 // Peak Hold state tracking
@@ -59,17 +57,61 @@ let peakHoldState = {
 	right: { percent: 0, holdUntil: 0 }
 };
 
-
-if (obsMicInput != "")
-	document.getElementById("theMotherOfAllVolumeContainers").style.visibility = "visible";
+if (volumeMother) {
+	volumeMother.style.visibility = obsMicInput !== "" ? "visible" : "hidden";
+}
 
 if (background != "")
 {
 	document.body.style.backgroundImage = `url("frames/${background}.png")`
 }
 
-let ws = new WebSocket("ws://" + obsServerAddress + ":" + obsServerPort + "/");
+// ── Required-parameter validation ──────────────────────────────────────────
+function validateRequiredParams() {
+	const errors = [];
 
+	if (!obsServerPassword || obsServerPassword.trim() === "") {
+		errors.push("Missing required parameter: password");
+	}
+
+	if (obsServerPortRaw === null) {
+		errors.push("Missing required parameter: port");
+	} else {
+		const portNum = Number(obsServerPortRaw);
+		if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+			errors.push(`Invalid port value: "${obsServerPortRaw}" (must be an integer 1–65535)`);
+		}
+	}
+
+	return errors;
+}
+
+const paramErrors = validateRequiredParams();
+if (paramErrors.length > 0) {
+	const main = document.getElementById("mainContainer");
+	if (main) main.style.visibility = "hidden";
+
+	const statusEl = document.getElementById("connectionStatus") || document.body;
+	statusEl.innerHTML = `
+		<div style="position:relative; z-index:9999; color:#ff4d4d; background:rgba(0,0,0,0.85); font-family:sans-serif; padding:20px; max-width:600px;">
+			<strong>OBS HUD configuration error</strong><br><br>
+			${paramErrors.map(e => `• ${e}`).join("<br>")}
+			<br><br>
+			Expected format:<br>
+			<code>?password=YOUR_PASSWORD&amp;port=4455</code> (optional: <code>&amp;audio=YOUR_MIC_SOURCE</code>)
+			<br><br>
+			Current URL parameters:<br>
+			<code>${window.location.search || "(none)"}</code>
+		</div>
+	`;
+
+	throw new Error("Invalid OBS HUD URL parameters:\n" + paramErrors.join("\n"));
+}
+
+const obsServerPort = obsServerPortRaw; // string is fine for URL construction
+
+let isAuthenticated = false;
+let reconnectTimer = null;
 let previousOutputTimecode = 0;
 let previousOutputBytes = 0;
 let activeFps;
@@ -80,20 +122,36 @@ let activeFps;
 
 connectionStatus.setConnected(false);
 
+let ws = null;
+
 function connectws() {
 	if ("WebSocket" in window) {
+		if (reconnectTimer) {
+			clearTimeout(reconnectTimer);
+			reconnectTimer = null;
+		}
 
 		ws = new WebSocket("ws://" + obsServerAddress + ":" + obsServerPort + "/");
 
 		// Reconnect
-		ws.onclose = function () {
+		ws.onclose = function (event) {
+			isAuthenticated = false;
 			connectionStatus.setConnected(false);
 			document.getElementById("mainContainer").style.visibility = "hidden";
-			setTimeout(connectws, 5000);
+
+			// OBS WebSocket closes with code 4009 on authentication failure
+			if (event && event.code === 4009) {
+				console.error("OBS WebSocket authentication failed. Update the password in the browser source URL and refresh.");
+				return; // do not reconnect
+			}
+
+			if (!reconnectTimer) {
+				reconnectTimer = setTimeout(connectws, 5000);
+			}
 		};
 
 		ws.onopen = async function () {
-		}
+		};
 
 		ws.onmessage = async function (event) {
 			let data = JSON.parse(event.data);
@@ -106,23 +164,31 @@ function connectws() {
 
 					let secret = await sha256(obsServerPassword + salt);
 					let base64_secret = hexToBase64(secret);
-
 					let auth_string = await sha256(base64_secret + challenge);
 					let base64_auth_string = hexToBase64(auth_string);
 
-					ws.send(
-						JSON.stringify({
-							op: 1,
-							d: {
-								rpcVersion: 1,
-								authentication: base64_auth_string,
-								eventSubscriptions: (1 << 2) | (1 << 3) | (1 << 7) | (1 << 16)
-							}
-						})
-					);
+					const eventSubs = obsMicInput !== ""
+						? (1 << 2) | (1 << 3) | (1 << 7) | (1 << 16)
+						: (1 << 2) | (1 << 3) | (1 << 7);
+
+					if (ws && ws.readyState === WebSocket.OPEN) {
+						ws.send(
+							JSON.stringify({
+								op: 1,
+								d: {
+									rpcVersion: 1,
+									authentication: base64_auth_string,
+									eventSubscriptions: eventSubs
+								}
+							})
+						);
+					}
+
 					break;
+
 				case 2:		// Identify OpCode
 					console.log("Connected to OBS!");
+					isAuthenticated = true;
 					connectionStatus.setConnected(true);
 					document.getElementById("mainContainer").style.visibility = "visible";
 					if (obsMicInput != "") {
@@ -142,6 +208,8 @@ function connectws() {
 							if (obsMicInput != "") CheckMicInActiveScene();
 							break;
 						case ("InputVolumeMeters"):
+							if (obsMicInput === "") break;
+							
 							let eventData = data.d.eventData;
 							eventData.inputs.forEach((input) => {
 								if (input.inputName == obsMicInput) {
@@ -362,15 +430,12 @@ function connectws() {
 								}
 							}
 							break;
-	
 					}
 					break;
-
 			}
-		}
+		};
 	}
 }
-
 
 
 //////////////////////
@@ -446,29 +511,6 @@ function RequestSceneItemsForCheck(sceneOrGroupName, checkId, isGroup) {
 	});
 }
 
-function SetMicSceneStatus(isInScene) {
-	micInCurrentScene = isInScene;
-	if (isInScene) {
-		everSeenAsSceneItem = true;
-	}
-
-	const leftLabel = document.getElementById("micLabelLeft");
-	const rightLabel = document.getElementById("micLabelRight");
-	if (!leftLabel || !rightLabel) return;
-
-	if (isInScene) {
-		leftLabel.textContent = "L";
-		rightLabel.textContent = "R";
-		leftLabel.classList.remove("mic-missing");
-		rightLabel.classList.remove("mic-missing");
-	} else {
-		leftLabel.textContent = "N";
-		rightLabel.textContent = "O";
-		leftLabel.classList.add("mic-missing");
-		rightLabel.classList.add("mic-missing");
-	}
-}
-
 function applyMicLabels(isActive) {
 	const leftLabel = document.getElementById("micLabelLeft");
 	const rightLabel = document.getElementById("micLabelRight");
@@ -533,14 +575,16 @@ function UpdateFaderBar(volumeDb) {
 	}
 }
 
-function obswsSendRequest(ws, data) {
-	ws.send(
-		JSON.stringify({
-			"op": 6,
-			"d": data
+	function obswsSendRequest(ws, data) {
+		if (ws && ws.readyState === WebSocket.OPEN && isAuthenticated) {
+			ws.send(
+				JSON.stringify({
+					"op": 6,
+					"d": data
+				})
+			);
 		}
-		));
-}
+	}
 
 function TimeToMilliseconds(hms) {
 	const [hours, minutes, seconds] = hms.split(':');
