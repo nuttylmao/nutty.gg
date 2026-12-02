@@ -19,7 +19,8 @@ if (background != "")
 	document.body.style.backgroundImage = `url("frames/${background}.png")`
 }
 
-let ws = new WebSocket("ws://" + obsServerAddress + ":" + obsServerPort + "/");
+let ws;
+let isIdentified = false;
 
 let previousOutputTimecode = 0;
 let previousOutputBytes = 0;
@@ -34,12 +35,18 @@ connectionStatus.setConnected(false);
 
 function connectws() {
 	if ("WebSocket" in window) {
-
+		isIdentified = false;
 		ws = new WebSocket("ws://" + obsServerAddress + ":" + obsServerPort + "/");
+
+		ws.onerror = function () {
+			isIdentified = false;
+		};
 
 		// Reconnect
 		ws.onclose = function () {
+			isIdentified = false;
 			connectionStatus.setConnected(false);
+			document.getElementById("mainContainer").style.visibility = "hidden";
 			setTimeout(connectws, 5000);
 		};
 
@@ -69,12 +76,19 @@ function connectws() {
 								authentication: base64_auth_string,
 								eventSubscriptions: 1 << 16
 							}
-						}
-						));
+						})
+					);
 					break;
 				case 2:		// Identify OpCode
 					console.log("Connected to OBS!");
+					isIdentified = true;
 					connectionStatus.setConnected(true);
+					document.getElementById("mainContainer").style.visibility = "visible";
+					GetProfileList();
+					GetStats();
+					GetStreamStatus();
+					GetRecordStatus();
+					if (obsMicInput != "") GetInputMute();
 					break;
 				case 5:		// Event OpCode
 					switch (data.d.eventType) {
@@ -105,6 +119,9 @@ function connectws() {
 					}
 					break;
 				case 7:		// RequestResponse OpCode
+					if (!data.d.requestStatus?.result || !data.d.responseData) {
+						break;
+					}
 					switch (data.d.requestType) {
 						case "GetStats":
 							{
@@ -246,12 +263,19 @@ function connectws() {
 //////////////////////
 
 function obswsSendRequest(ws, data) {
-	ws.send(
-		JSON.stringify({
-			"op": 6,
-			"d": data
-		}
-		));
+if (!ws || ws.readyState !== WebSocket.OPEN || !isIdentified) {
+return;
+}
+try {
+ws.send(
+JSON.stringify({
+"op": 6,
+"d": data
+})
+);
+} catch (err) {
+console.warn("Failed to send OBS WebSocket request:", err);
+}
 }
 
 function TimeToMilliseconds(hms) {
