@@ -146,9 +146,9 @@ document.documentElement.style.setProperty('--animation-speed', `${animationSpee
 /////////////////////////
 
 const connectionStatus = new ConnectionStatus({
-    name: "Streamer.bot",
+	name: "Streamer.bot",
 	showDelay: 1000,
-    disconnectedMessage: "Connecting to Streamer.bot..."
+	disconnectedMessage: "Connecting to Streamer.bot..."
 });
 
 connectionStatus.setConnected(false);
@@ -427,8 +427,7 @@ async function KickConnect() {
 		youtubeUsername = broadcasterInfo.platforms.youtube.broadcastUserName;
 
 	// If user has not manually set Kick username, try to grab if from Streamer.bot
-	if (!kickUsername)
-	{
+	if (!kickUsername) {
 		if (broadcasterInfo.platforms.kick)
 			kickUsername = broadcasterInfo.platforms.kick.broadcasterLogin;
 		else
@@ -698,7 +697,7 @@ async function TwitchChatMessage(data) {
 	let message = ConstructMessageFromParts(data.parts, false, showTwitchGIFs);
 	const messageColor = data.user.color;
 	const role = data.user.role;
-	
+
 	// Highlight mentions
 	const mentionRgx = new RegExp(`(^|\\s)@${twitchUsername}(\\s|$)`, 'i');
 	const mention = mentionRgx.test(data.text);
@@ -1324,11 +1323,11 @@ async function TwitchWatchStreak(data) {
 		avatar.classList.add("avatar");
 		avatarDiv.appendChild(avatar);
 	}
-	
+
 	// TODO: Streamer.bot v1.0.5-alpha3 changed the data sent with this event, so for backwards compatibility we need to check for both the old and new properties
 	const displayName = data.displayName ?? data.user.name;
 	const watchStreak = data.watchStreak ?? data.streak_count ?? data.streakCount;
-	
+
 	titleDiv.innerText = `${displayName} is currently on a ${watchStreak} stream streak! `;
 	contentDiv.innerHTML = ConstructMessageFromParts(data.parts, false, showTwitchGIFs);
 
@@ -1444,17 +1443,17 @@ async function YouTubeMessage(data) {
 		else
 			usernameDiv.style.color = youtubeColor;	// YouTube users do not have colors, so just set it to red
 	}
-	
+
 	// Set the message data
 	//let message = RenderMessageWithEmotesHTML(data.message, data.emotes);
 	let message = ConstructMessageFromParts(data.parts, false, showTwitchGIFs);
-	
+
 	// Highlight mentions
 	const mentionRgx = new RegExp(`(^|\\s)@${youtubeUsername}(\\s|$)`, 'i');
 	const mention = mentionRgx.test(message);
 	if (mention && highlightMentions && showMessage)
 		messageContainerDiv.classList.add("highlightMessage");
-	
+
 	// Set furry mode
 	if (furryMode)
 		message = TranslateToFurry(message);
@@ -2493,7 +2492,7 @@ async function KickChatMessage(data) {
 
 	// Set the message data
 	let message = ConstructMessageFromParts(data.parts, false, showTwitchGIFs);
-	
+
 	// Highlight mentions
 	const mentionRgx = new RegExp(`(^|\\s)@${kickUsername}(\\s|$)`, 'i');
 	const mention = mentionRgx.test(message);
